@@ -4,19 +4,25 @@ declare(strict_types=1);
 
 namespace Afiphp\Internal\Billing;
 
+use Afiphp\Billing\ArcaMessage;
+use Afiphp\Billing\AssociatedPeriod;
+use Afiphp\Billing\AssociatedVoucher;
 use Afiphp\Billing\Authorization;
+use Afiphp\Billing\Buyer;
 use Afiphp\Billing\Currency;
 use Afiphp\Billing\Invoice;
 use Afiphp\Billing\InvoiceClass;
 use Afiphp\Billing\InvoiceKind;
 use Afiphp\Billing\IssueResult;
 use Afiphp\Billing\Item;
+use Afiphp\Billing\OptionalField;
 use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\OtherTaxType;
 use Afiphp\Billing\Preview;
 use Afiphp\Billing\QrCode;
 use Afiphp\Billing\Receiver;
 use Afiphp\Billing\ServicePeriod;
+use Afiphp\Billing\TaxDetail;
 use Afiphp\Billing\VatCondition;
 use Afiphp\Billing\VatRate;
 use Afiphp\Billing\VatSubtotal;
@@ -32,28 +38,60 @@ final class VoucherReader
 {
     private const OPERATION = 'FECompConsultar';
 
+    /** The voucher in a FECompConsultar result. */
+    public static function resultGet(object $result): object
+    {
+        $voucher = $result->ResultGet ?? null;
+        if (!is_object($voucher)) {
+            throw new InvalidResponseException(
+                'ARCA returned an empty or invalid ResultGet.',
+                $result,
+                self::OPERATION,
+            );
+        }
+
+        return $voucher;
+    }
+
     /**
+     * Observations of a voucher whose identity is already proven. Malformed ones are dropped, never
+     * the authorization they came with.
+     * @return list<ArcaMessage>
+     */
+    public static function lenientMessages(object $voucher): array
+    {
+        try {
+            return WsResponse::arcaMessages($voucher->Observaciones->Obs ?? null);
+        } catch (UnexpectedValueException) {
+            return [];
+        }
+    }
+
+    /**
+     * @param object $result The whole FECompConsultar result.
      * @throws InvalidResponseException When the answer is malformed or about another voucher.
-     * @throws UnexpectedValueException When the voucher is valid but uses something afiphp does not model.
+     * @throws UnexpectedValueException When the voucher was not authorized with a CAE.
      */
     public static function read(
-        object $found,
+        object $result,
         InvoiceClass $class,
         InvoiceKind $kind,
         int $salesPoint,
         int $number,
-    ): FoundVoucher {
+        string $issuerCuit,
+    ): IssueResult {
+        $found = self::resultGet($result);
         $type = InvoiceMapper::type($class, $kind);
-        $integer = static function (string $field) use ($found): int {
-            $value = FiscalEvidence::integer($found->{$field} ?? null);
+        $integer = static function (mixed $value, string $field) use ($found): int {
+            $value = FiscalEvidence::integer($value);
             if ($value === null || strlen($value) > 18) {
                 throw self::invalid("ARCA's voucher has an invalid {$field}.", $found);
             }
 
             return (int) $value;
         };
-        $cents = static function (string $field) use ($found): int {
-            $value = FiscalEvidence::decimal($found->{$field} ?? null, 2);
+        $cents = static function (mixed $value, string $field) use ($found): int {
+            $value = FiscalEvidence::decimal($value, 2);
             if ($value === null) {
                 throw self::invalid("ARCA's voucher has an invalid {$field}.", $found);
             }
@@ -66,7 +104,7 @@ final class VoucherReader
             'CbteDesde' => $number,
             'CbteHasta' => $number,
         ] as $field => $expected) {
-            if ($integer($field) !== $expected) {
+            if ($integer($found->{$field} ?? null, $field) !== $expected) {
                 throw self::invalid('ARCA returned a different voucher than the one requested.', $found);
             }
         }
@@ -92,184 +130,201 @@ final class VoucherReader
 
         $vatByRate = [];
         foreach (WsResponse::items($found->Iva->AlicIva ?? null) as $row) {
-            $base = FiscalEvidence::decimal(WsResponse::field($row, 'BaseImp'), 2);
-            $amount = FiscalEvidence::decimal(WsResponse::field($row, 'Importe'), 2);
-            $id = FiscalEvidence::integer(WsResponse::field($row, 'Id'));
-            if ($base === null || $amount === null || $id === null || strlen($id) > 3) {
-                throw self::invalid("ARCA's voucher has an invalid VAT row.", $found);
+            $id = $integer(WsResponse::field($row, 'Id'), 'VAT rate');
+            if (isset($vatByRate[$id])) {
+                throw self::invalid("ARCA's voucher repeats the VAT rate {$id}.", $found);
             }
-            $rate = VatRate::tryFrom((int) $id);
-            if ($rate === null || $rate === VatRate::EXEMPT || $rate === VatRate::UNTAXED) {
-                throw self::invalid("ARCA's voucher has an unknown VAT rate.", $found);
-            }
-            if (isset($vatByRate[$rate->name])) {
-                throw self::invalid("ARCA's voucher repeats the VAT rate {$rate->name}.", $found);
-            }
-            $vatByRate[$rate->name] = new VatSubtotal(
-                $rate,
-                Amounts::fromDecimal($base),
-                Amounts::fromDecimal($amount),
+            $vatByRate[$id] = new VatSubtotal(
+                $id,
+                $cents(WsResponse::field($row, 'BaseImp'), 'VAT base'),
+                $cents(WsResponse::field($row, 'Importe'), 'VAT amount'),
             );
         }
         ksort($vatByRate);
+        $vatByRate = array_values($vatByRate);
 
         $otherTaxes = [];
         foreach (WsResponse::items($found->Tributos->Tributo ?? null) as $row) {
-            $id = FiscalEvidence::integer(WsResponse::field($row, 'Id'));
-            $base = FiscalEvidence::decimal(WsResponse::field($row, 'BaseImp'), 2);
             $percentage = FiscalEvidence::decimal(WsResponse::field($row, 'Alic'), 2);
-            $amount = FiscalEvidence::decimal(WsResponse::field($row, 'Importe'), 2);
             $description = WsResponse::field($row, 'Desc', '');
-            if (
-                $id === null
-                || strlen($id) > 3
-                || $base === null
-                || $percentage === null
-                || $amount === null
-                || !is_string($description)
-            ) {
+            if ($percentage === null || !is_string($description)) {
                 throw self::invalid("ARCA's voucher has an invalid tax row.", $found);
             }
-            $otherTaxes[] = [
-                'id' => (int) $id,
-                'description' => $description,
-                'base' => Amounts::fromDecimal($base),
-                'percentage' => $percentage,
-                'amount' => Amounts::fromDecimal($amount),
-            ];
+            $otherTaxes[] = new TaxDetail(
+                $integer(WsResponse::field($row, 'Id'), 'tax type'),
+                $description,
+                $cents(WsResponse::field($row, 'BaseImp'), 'tax base'),
+                $percentage,
+                $cents(WsResponse::field($row, 'Importe'), 'tax amount'),
+            );
         }
 
-        $net = $cents('ImpNeto');
-        $vat = $cents('ImpIVA');
-        $exempt = $cents('ImpOpEx');
-        $untaxed = $cents('ImpTotConc');
-        $taxes = $cents('ImpTrib');
-        $total = $cents('ImpTotal');
+        $net = $cents($found->ImpNeto ?? null, 'ImpNeto');
+        $vat = $cents($found->ImpIVA ?? null, 'ImpIVA');
+        $exempt = $cents($found->ImpOpEx ?? null, 'ImpOpEx');
+        $untaxed = $cents($found->ImpTotConc ?? null, 'ImpTotConc');
+        $taxes = $cents($found->ImpTrib ?? null, 'ImpTrib');
+        $total = $cents($found->ImpTotal ?? null, 'ImpTotal');
         if (($net + $vat + $exempt + $untaxed + $taxes) !== $total) {
             throw self::invalid("ARCA's voucher amounts do not add up to its total.", $found);
         }
-        $rows = array_values($vatByRate);
         if (
-            $rows !== []
+            $vatByRate !== []
             && (
-                array_sum(array_map(static fn (VatSubtotal $row): int => $row->base, $rows)) !== $net
-                || array_sum(array_map(static fn (VatSubtotal $row): int => $row->amount, $rows)) !== $vat
+                array_sum(array_map(static fn (VatSubtotal $row): int => $row->base, $vatByRate)) !== $net
+                || array_sum(array_map(static fn (VatSubtotal $row): int => $row->amount, $vatByRate)) !== $vat
             )
-            || $rows === [] && $vat !== 0
+            || $vatByRate === [] && $vat !== 0
         ) {
             throw self::invalid("ARCA's voucher VAT rows do not add up to its net and VAT amounts.", $found);
         }
-        $totals = new Preview($class, $net, $vat, $exempt, $untaxed, $total, array_values($vatByRate), $taxes);
+        $totals = new Preview($class, $net, $vat, $exempt, $untaxed, $total, $vatByRate, $taxes);
 
-        $concept = $integer('Concepto');
+        $concept = $integer($found->Concepto ?? null, 'Concepto');
         $service = null;
         if ($concept === 2 || $concept === 3) {
-            $service = [
-                'from' => self::date($found->FchServDesde ?? null, 'FchServDesde', $found),
-                'to' => self::date($found->FchServHasta ?? null, 'FchServHasta', $found),
-                'due' => self::date($found->FchVtoPago ?? null, 'FchVtoPago', $found),
-            ];
+            try {
+                $service = new ServicePeriod(
+                    self::date($found->FchServDesde ?? null, 'FchServDesde', $found),
+                    self::date($found->FchServHasta ?? null, 'FchServHasta', $found),
+                    self::date($found->FchVtoPago ?? null, 'FchVtoPago', $found),
+                    $concept === 3,
+                );
+            } catch (InvalidArgumentException $exception) {
+                throw self::invalid("ARCA's voucher has an invalid service period.", $found, $exception);
+            }
         } elseif ($concept !== 1) {
             throw self::invalid("ARCA's voucher has an unknown concept.", $found);
         }
 
-        $documentType = $integer('DocTipo');
+        $documentType = $integer($found->DocTipo ?? null, 'DocTipo');
         $document = FiscalEvidence::integer($found->DocNro ?? null) ?? throw self::invalid(
             "ARCA's voucher has an invalid document number.",
             $found,
         );
-        $condition = FiscalEvidence::integer($found->CondicionIVAReceptorId ?? null);
-        $receiver = null;
-        $vatCondition = $condition !== null && strlen($condition) <= 3 ? VatCondition::tryFrom((int) $condition) : null;
-        if ($vatCondition !== null) {
-            try {
-                $receiver = Receiver::fromArcaDocument($documentType, $document, $vatCondition);
-            } catch (InvalidArgumentException) {
-                // Another document type, such as 99 (unidentified final consumer): not representable.
-            }
-        }
+        $condition = $found->CondicionIVAReceptorId ?? null;
+        $condition = $condition === null || $condition === '' ? null : $integer($condition, 'CondicionIVAReceptorId');
 
-        $currencyCode = $found->MonId ?? null;
-        if (!is_string($currencyCode)) {
+        $currency = $found->MonId ?? null;
+        if (!is_string($currency) || $currency === '') {
             throw self::invalid("ARCA's voucher has no currency.", $found);
         }
-        $currency = null;
-        if ($currencyCode === 'PES') {
-            $currency = Currency::pesos();
-        } elseif ($currencyCode === 'DOL' && in_array($found->CanMisMonExt ?? null, ['S', 'N'], true)) {
-            $rate = FiscalEvidence::decimal($found->MonCotiz ?? null, 6);
+        $exchangeRate = FiscalEvidence::decimal($found->MonCotiz ?? null, 6) ?? throw self::invalid(
+            "ARCA's voucher has an invalid exchange rate.",
+            $found,
+        );
+        $exchangeRate = rtrim(rtrim($exchangeRate, '0'), '.');
+        $paidInSameCurrency = match ($found->CanMisMonExt ?? null) {
+            'S' => true,
+            'N' => false,
+            null, '' => null,
+            default => throw self::invalid("ARCA's voucher has an invalid CanMisMonExt.", $found),
+        };
+
+        $associatedVouchers = [];
+        foreach (WsResponse::items($found->CbtesAsoc->CbteAsoc ?? null) as $row) {
+            $cuit = FiscalEvidence::integer(WsResponse::field($row, 'Cuit'));
+            $associatedDate = WsResponse::field($row, 'CbteFch');
+            $associatedVouchers[] = new AssociatedVoucher(
+                $integer(WsResponse::field($row, 'Tipo'), 'associated voucher type'),
+                $integer(WsResponse::field($row, 'PtoVta'), 'associated sales point'),
+                $integer(WsResponse::field($row, 'Nro'), 'associated number'),
+                $cuit === null || $cuit === '0' ? null : $cuit,
+                $associatedDate === null || $associatedDate === ''
+                    ? null
+                    : self::date($associatedDate, 'associated CbteFch', $found),
+            );
+        }
+        $associatedPeriod = null;
+        $period = $found->PeriodoAsoc ?? null;
+        $periodFrom = WsResponse::field($period, 'FchDesde');
+        $periodTo = WsResponse::field($period, 'FchHasta');
+        if ($periodFrom !== null && $periodFrom !== '' || $periodTo !== null && $periodTo !== '') {
             try {
-                $currency = Currency::dollars(
-                    $rate === null ? null : rtrim(rtrim($rate, '0'), '.'),
-                    $found->CanMisMonExt === 'S',
+                $associatedPeriod = new AssociatedPeriod(
+                    self::date($periodFrom, 'PeriodoAsoc', $found),
+                    self::date($periodTo, 'PeriodoAsoc', $found),
                 );
             } catch (InvalidArgumentException $exception) {
-                throw self::invalid("ARCA's voucher has an invalid exchange rate.", $found, $exception);
+                throw self::invalid("ARCA's voucher has an invalid associated period.", $found, $exception);
             }
         }
 
+        $optionalFields = [];
+        foreach (WsResponse::items($found->Opcionales->Opcional ?? null) as $row) {
+            $id = WsResponse::field($row, 'Id');
+            $value = WsResponse::field($row, 'Valor', '');
+            if (!is_string($id) && !is_int($id) || !is_string($value) && !is_int($value)) {
+                throw self::invalid("ARCA's voucher has an invalid optional field.", $found);
+            }
+            $optionalFields[] = new OptionalField((string) $id, (string) $value);
+        }
+        $buyers = [];
+        foreach (WsResponse::items($found->Compradores->Comprador ?? null) as $row) {
+            $percentage = WsResponse::field($row, 'Porcentaje');
+            if (!is_int($percentage) && !is_float($percentage) && !is_numeric($percentage)) {
+                throw self::invalid("ARCA's voucher has an invalid buyer.", $found);
+            }
+            $buyers[] = new Buyer(
+                $integer(WsResponse::field($row, 'DocTipo'), 'buyer DocTipo'),
+                FiscalEvidence::integer(WsResponse::field($row, 'DocNro')) ?? throw self::invalid(
+                    "ARCA's voucher has an invalid buyer.",
+                    $found,
+                ),
+                (float) $percentage,
+            );
+        }
+        $activities = array_map(static fn (mixed $row): int => $integer(
+            WsResponse::field($row, 'Id'),
+            'activity',
+        ), WsResponse::items($found->Actividades->Actividad ?? null));
+
         try {
-            $observations = WsResponse::messages($found->Observaciones->Obs ?? null);
+            $observations = WsResponse::arcaMessages($found->Observaciones->Obs ?? null);
         } catch (UnexpectedValueException $exception) {
             throw self::invalid("ARCA's voucher has malformed observations.", $found, $exception);
         }
-        $unsupported = [];
-        foreach ([
-            'Opcionales' => 'Opcional',
-            'Compradores' => 'Comprador',
-            'Actividades' => 'Actividad',
-        ] as $field => $wrapper) {
-            if (WsResponse::items($found->{$field}->{$wrapper} ?? null) !== []) {
-                $unsupported[] = $field;
-            }
-        }
 
-        return new FoundVoucher(
+        return new IssueResult(
             $class,
             $kind,
+            $type,
             $salesPoint,
             $number,
             $date,
             $concept,
             $documentType,
             $document,
-            $receiver,
-            $currencyCode,
+            $condition,
             $currency,
+            $exchangeRate,
+            $paidInSameCurrency,
             $totals,
             $otherTaxes,
             $service,
+            $associatedVouchers,
+            $associatedPeriod,
+            $optionalFields,
+            $buyers,
+            $activities,
             $authorization,
             $observations,
-            $unsupported,
-        );
-    }
-
-    public static function result(FoundVoucher $voucher, string $issuerCuit): IssueResult
-    {
-        $currency = $voucher->currency ?? throw new UnexpectedValueException(
-            "The voucher is in currency {$voucher->currencyCode}; afiphp only reads pesos and dollars.",
-        );
-
-        return new IssueResult(
-            $voucher->class,
-            $voucher->kind,
-            $voucher->salesPoint,
-            $voucher->number,
-            $voucher->date,
-            $voucher->totals,
-            $voucher->authorization,
-            $voucher->observations,
-            QrCode::url(
+            FiscalEvidence::events($result),
+            FiscalEvidence::timestamp($found->FchProceso ?? null),
+            false,
+            QrCode::encode(
                 $issuerCuit,
-                $voucher->reference(),
-                $voucher->totals->total,
-                $voucher->authorization->cae,
-                $voucher->receiver,
+                $date,
+                $salesPoint,
+                $type,
+                $number,
+                $total,
                 $currency,
+                $exchangeRate,
+                $documentType,
+                $document,
+                $authorization->cae,
             ),
-            $voucher->receiver,
-            $currency,
         );
     }
 
@@ -278,7 +333,7 @@ final class VoucherReader
      * VAT rate and other taxes. Throws InvalidArgumentException when it cannot reproduce them exactly.
      */
     public static function fullCreditNote(
-        FoundVoucher $original,
+        IssueResult $original,
         DateTimeImmutable $date,
         int $salesPoint,
         VatCondition $issuer,
@@ -287,13 +342,39 @@ final class VoucherReader
             "Cannot mirror voucher {$original->salesPoint}-{$original->number} in a full credit note: {$reason} "
             . 'Issue the note with explicit items instead.',
         );
-        if ($original->unsupported !== []) {
-            throw $fail('it carries ' . implode(', ', $original->unsupported) . '.');
+        $unsupported = array_keys(array_filter([
+            'Opcionales' => $original->optionalFields !== [],
+            'Compradores' => $original->buyers !== [],
+            'Actividades' => $original->activities !== [],
+        ]));
+        if ($unsupported !== []) {
+            throw $fail('it carries ' . implode(', ', $unsupported) . '.');
         }
-        $receiver = $original->receiver ?? throw $fail(
-            "its receiver (document type {$original->documentType}) is not supported.",
-        );
-        $currency = $original->currency ?? throw $fail("its currency {$original->currencyCode} is not supported.");
+        $vatCondition = $original->receiverVatCondition === null
+            ? null
+            : VatCondition::tryFrom($original->receiverVatCondition);
+        if ($vatCondition === null) {
+            throw $fail('its receiver has no VAT condition that afiphp knows.');
+        }
+        try {
+            $receiver = Receiver::fromArcaDocument($original->documentType, $original->document, $vatCondition);
+        } catch (InvalidArgumentException) {
+            throw $fail("its receiver (document type {$original->documentType}) is not supported.");
+        }
+        try {
+            $currency = match ($original->currency) {
+                'PES' => Currency::pesos(),
+                'DOL' => Currency::dollars(
+                    $original->exchangeRate,
+                    $original->paidInSameCurrency ?? throw new InvalidArgumentException(
+                        'it does not say whether it is paid in dollars.',
+                    ),
+                ),
+                default => throw new InvalidArgumentException("its currency {$original->currency} is not supported."),
+            };
+        } catch (InvalidArgumentException $exception) {
+            throw $fail($exception->getMessage());
+        }
         $totals = $original->totals;
 
         $items = [];
@@ -307,7 +388,7 @@ final class VoucherReader
         } else {
             foreach ($totals->vatByRate as $row) {
                 $items[] = self::mirroredItem($row) ?? throw $fail(
-                    "its VAT at {$row->rate->name} is not its base times the rate, rounded once.",
+                    "its VAT at rate {$row->rate} is not its base times the rate, rounded once.",
                 );
             }
             if ($totals->exempt > 0) {
@@ -325,31 +406,31 @@ final class VoucherReader
         foreach ($original->otherTaxes as $row) {
             try {
                 $tax = new OtherTax(
-                    OtherTaxType::tryFrom($row['id']) ?? throw new InvalidArgumentException(
-                        "unknown tax type {$row['id']}.",
+                    OtherTaxType::tryFrom($row->type) ?? throw new InvalidArgumentException(
+                        "unknown tax type {$row->type}.",
                     ),
-                    $row['description'],
-                    $row['base'],
-                    $row['percentage'],
+                    $row->description,
+                    $row->base,
+                    $row->percentage,
                 );
             } catch (InvalidArgumentException $exception) {
-                throw $fail("its tax \"{$row['description']}\" is not supported: {$exception->getMessage()}");
+                throw $fail("its tax \"{$row->description}\" is not supported: {$exception->getMessage()}");
             }
-            if ($tax->amount !== $row['amount']) {
-                throw $fail("its tax \"{$row['description']}\" is not its base times its percentage.");
+            if ($tax->amount !== $row->amount) {
+                throw $fail("its tax \"{$row->description}\" is not its base times its percentage.");
             }
             $otherTaxes[] = $tax;
         }
 
         $service = null;
         if ($original->service !== null) {
-            $due = $original->service['due'];
+            $due = $original->service->paymentDue;
             $service = new ServicePeriod(
-                $original->service['from'],
-                $original->service['to'],
+                $original->service->from,
+                $original->service->to,
                 // ARCA rejects a payment due date before the note's date.
                 $due->format('Y-m-d') < $date->format('Y-m-d') ? $date : $due,
-                $original->concept === 3,
+                $original->service->includesProducts,
             );
         }
 
@@ -361,7 +442,7 @@ final class VoucherReader
             service: $service,
             currency: $currency,
             kind: InvoiceKind::CREDIT_NOTE,
-            original: $original->reference(),
+            original: $original->invoiceReference(),
             otherTaxes: $otherTaxes,
         );
         $mirrored = InvoiceCalculator::calculate($note, $issuer);
@@ -375,13 +456,17 @@ final class VoucherReader
     /** The single item whose calculation gives exactly this base and VAT, or null when none does. */
     private static function mirroredItem(VatSubtotal $row): ?Item
     {
-        $points = InvoiceCalculator::basisPoints($row->rate);
+        $rate = VatRate::tryFrom($row->rate);
+        if ($rate === null || $rate === VatRate::EXEMPT || $rate === VatRate::UNTAXED) {
+            return null;
+        }
+        $points = InvoiceCalculator::basisPoints($rate);
         if (Amounts::ratio($row->base, $points, 10000) === $row->amount) {
-            return Item::netAmount($row->base, $row->rate);
+            return Item::netAmount($row->base, $rate);
         }
         $gross = $row->base + $row->amount;
         if (Amounts::ratio($gross, 10000, 10000 + $points) === $row->base) {
-            return Item::amount($gross, $row->rate);
+            return Item::amount($gross, $rate);
         }
 
         return null;

@@ -120,23 +120,45 @@ Expone `amount`, `vat` (`?VatRate`) e `includesVat`.
 ### IssueResult
 
 Un comprobante autorizado: el que devuelve `issue()` o el que consulta
-`voucher()`.
+`voucher()`. Trae todo lo que responde ARCA. Las fechas, los montos (centavos)
+y los sí/no vienen como valores nativos. Los códigos de ARCA vienen como el
+`int` que mandó ARCA, aunque afiphp no lo conozca: convertilo con `tryFrom()`
+del enum si lo necesitás (`VatCondition::tryFrom($result->receiverVatCondition)`).
+En `issue()`, lo que ARCA no devuelve sale de la factura enviada, que es la que
+ARCA autorizó.
 
 | Campo | Tipo | Contenido |
 |---|---|---|
 | `class` | `InvoiceClass` | A, B o C. |
 | `kind` | `InvoiceKind` | |
+| `voucherType` | `int` | Código de ARCA (`CbteTipo`): 1, 6, 11, … |
 | `salesPoint` | `int` | |
 | `number` | `int` | |
 | `date` | `DateTimeImmutable` | La de la autorización. Con `retryIssue()`, puede ser anterior a la de la factura. |
+| `concept` | `int` | 1 productos, 2 servicios, 3 productos y servicios. |
+| `documentType` | `int` | Código del documento del receptor (`DocTipo`): 80, 86, 96, 99, … |
+| `document` | `string` | Número de documento del receptor. |
+| `receiverVatCondition` | `?int` | Código de la condición frente al IVA del receptor. `null` si ARCA no la tiene, como en comprobantes anteriores a la RG 5616. |
+| `currency` | `string` | Código de ARCA (`MonId`): `PES`, `DOL`, … |
+| `exchangeRate` | `string` | Cotización decimal, como `'1'` o `'1050.5'`. |
+| `paidInSameCurrency` | `?bool` | `CanMisMonExt`; `null` si el comprobante no lo dice. |
 | `totals` | `Preview` | |
+| `otherTaxes` | `list<TaxDetail>` | `type` (código), `description`, `base`, `percentage` (`string`) y `amount`. |
+| `service` | `?ServicePeriod` | Período del servicio y vencimiento del pago. |
+| `associatedVouchers` | `list<AssociatedVoucher>` | `type` (código), `salesPoint`, `number`, `cuit` y `date` (estos dos, `null` si ARCA no los tiene). |
+| `associatedPeriod` | `?AssociatedPeriod` | |
+| `optionalFields` | `list<OptionalField>` | `id` y `value`, sin interpretar. afiphp no los emite. |
+| `buyers` | `list<Buyer>` | `documentType`, `document` y `percentage` (`float`). afiphp no los emite. |
+| `activities` | `list<int>` | Códigos de actividad. afiphp no los emite. |
 | `authorization` | `Authorization` | CAE y vencimiento. |
-| `observations` | `list<string>` | Revisarlas aunque se haya autorizado. |
+| `observations` | `list<ArcaMessage>` | `code` y `message`. Revisarlas aunque se haya autorizado. |
+| `events` | `list<ArcaMessage>` | Avisos de ARCA sobre el servicio que vinieron con la respuesta. |
+| `processedAt` | `?DateTimeImmutable` | Cuándo lo procesó ARCA (`FchProceso`). |
+| `reprocessed` | `bool` | ARCA reconoció un pedido repetido y devolvió la autorización original. |
 | `qr` | `string` | URL del QR (RG 4892). |
-| `receiver` | `?Receiver` | `null` solo en un comprobante consultado con receptor sin identificar. |
-| `currency` | `Currency` | |
 
 `invoiceReference()` devuelve la referencia para asociar una nota.
+`ArcaMessage` se convierte a texto como `(10217) mensaje`.
 
 ### QrCode
 
@@ -150,8 +172,9 @@ $url = QrCode::url(
     voucher: new InvoiceReference(InvoiceClass::B, 2, 50, $fecha),
     total: 18150, // Centavos.
     cae: '71372966559657',
-    receiver: null, // Opcional: omitilo si los datos del cliente pudieron cambiar.
     currency: null, // Pesos.
+    documentType: 96, // Opcionales, juntos: omitilos si los datos del cliente pudieron cambiar.
+    document: '12345678',
 );
 ```
 
@@ -173,7 +196,7 @@ $url = QrCode::url(
 | `untaxed` | `int` | No gravado. |
 | `otherTaxes` | `int` | Otros tributos. |
 | `total` | `int` | Suma de todo lo anterior. |
-| `vatByRate` | `list<VatSubtotal>` | `rate`, `base` y `amount` por alícuota. Vacío en C. |
+| `vatByRate` | `list<VatSubtotal>` | `rate` (código de ARCA), `base` y `amount` por alícuota, ordenados por código. Vacío en C. |
 
 ### SalesPoint (`Afiphp`)
 
@@ -223,7 +246,7 @@ Las propias están en `Afiphp\Exceptions`.
 
 | Excepción | Indica |
 |---|---|
-| `InvoiceRejected` | ARCA rechazó la factura. `observations`, `number`. |
+| `InvoiceRejected` | ARCA rechazó la factura. `observations` (`list<ArcaMessage>`), `number`. |
 | `UnconfirmedIssue` | Se perdió la respuesta y no se pudo confirmar. `number`; la falla original en `getPrevious()`. |
 | `ArcaUnavailable` | ARCA no respondió o falló internamente. `sent` es `false` si el pedido no salió. |
 | `ConfigurationError` | Certificado, habilitación del servicio, reloj, TLS o un ticket tomado por otro almacenamiento. |
@@ -232,7 +255,7 @@ Las propias están en `Afiphp\Exceptions`.
 | `InvalidResponseException` | Respuesta inválida. `getResponse()`, `getOperation()`. |
 | `InvalidArgumentException` | Datos inválidos o PEM incorrecto. Se lanza antes de contactar ARCA. |
 | `NeedsReconciliation` | `retryIssue()`: el número está más adelante que la secuencia de ARCA, o ARCA lo informa como usado pero no lo encuentra. `number`. No se envió nada; se concilia a mano. |
-| `UnexpectedValueException` | `voucher()` encontró un comprobante que afiphp no modela (otra moneda, CAEA). |
+| `UnexpectedValueException` | `voucher()` encontró un comprobante autorizado con CAEA. |
 | `LockTimeout` | Otro worker retuvo el bloqueo de emisión o de login más que el tiempo de espera. No se envió nada. |
 
 Ver [qué hacer con cada una](conciliacion.md#qué-puede-pasar-al-emitir).

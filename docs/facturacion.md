@@ -221,12 +221,15 @@ $last = $arca->lastNumber(2, InvoiceClass::B); // 0 si la serie está vacía.
 $voucher = $arca->voucher(InvoiceClass::B, 2, $last); // null si no existe.
 ```
 
-`voucher()` devuelve un `IssueResult` con lo que ARCA tiene: fecha, totales,
-CAE, receptor, moneda y QR. Sirve para conciliar, reimprimir o migrar desde
-otro sistema. `receiver` es `null` cuando ARCA lo tiene sin identificar
-(documento 99). Lanza `UnexpectedValueException` para comprobantes que afiphp
-no modela, como uno en euros o autorizado con CAEA. Las notas se consultan
-con el cuarto parámetro, `kind:`.
+`voucher()` devuelve un `IssueResult` con todo lo que ARCA tiene del
+comprobante, aunque lo haya emitido otro sistema: fecha, totales, CAE,
+documento y condición del receptor, moneda, tributos, comprobantes asociados,
+opcionales y QR. Sirve para conciliar, reimprimir o migrar. Los códigos que
+afiphp no conoce (otra alícuota, otra moneda, otra condición frente al IVA)
+vienen igual, como el código de ARCA. `receiverVatCondition` es `null` en
+comprobantes anteriores a la RG 5616, que ARCA guarda solo con el documento.
+Lanza `UnexpectedValueException` para un comprobante autorizado con CAEA. Las
+notas se consultan con el cuarto parámetro, `kind:`.
 
 ## Fechas y validaciones
 

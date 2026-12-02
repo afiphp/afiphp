@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use Afiphp\Arca;
+use Afiphp\Billing\ArcaMessage;
 use Afiphp\Billing\AssociatedPeriod;
 use Afiphp\Billing\Currency;
 use Afiphp\Billing\Invoice;
@@ -112,7 +113,7 @@ final class ArcaTest extends TestCase
         $cae = $result->authorization->cae;
         self::assertSame(
             $result->qr,
-            QrCode::url('20111111112', $voucher, $result->totals->total, $cae, $receiver, $currency),
+            QrCode::url('20111111112', $voucher, $result->totals->total, $cae, $currency, 96, '30111222'),
         );
         self::assertSame(
             '{"ver":1,"fecha":"'
@@ -132,7 +133,10 @@ final class ArcaTest extends TestCase
             $this->client($gateway)->issue($this->intent());
             self::fail('Expected a rejection.');
         } catch (InvoiceRejected $exception) {
-            self::assertSame([50, ['(100) Rechazado']], [$exception->number, $exception->observations]);
+            self::assertEquals([50, [new ArcaMessage(100, 'Rechazado')]], [
+                $exception->number,
+                $exception->observations,
+            ]);
         }
         self::assertSame(['last', 'authorize'], array_column($gateway->calls, 0));
     }
@@ -141,11 +145,24 @@ final class ArcaTest extends TestCase
     {
         $gateway = new FakeFiscalGateway();
         $gateway->onAuthorize = static fn (): object => throw new \RuntimeException('Timeout');
-        $gateway->onLookup = static fn (): object => FakeFiscalGateway::found($gateway->calls[1][1]);
+        $gateway->onLookup = static function () use ($gateway): object {
+            $found = FakeFiscalGateway::found($gateway->calls[1][1]);
+            $found->FchProceso = '20261114103045';
+            $found->Observaciones = (object) ['Obs' => (object) ['Code' => 10217, 'Msg' => 'Observada']];
+
+            return (object) [
+                'ResultGet' => $found,
+                'Events' => (object) ['Evt' => (object) ['Code' => 15, 'Msg' => 'Aviso']],
+            ];
+        };
         $result = $this->client($gateway)->issue($this->intent());
         self::assertSame(50, $result->number);
         self::assertSame(['last', 'authorize', 'lookup'], array_column($gateway->calls, 0));
         self::assertSame(50, $gateway->calls[2][3]);
+        // What the lookup answered about the voucher is kept.
+        self::assertEquals([new ArcaMessage(10217, 'Observada')], $result->observations);
+        self::assertEquals([new ArcaMessage(15, 'Aviso')], $result->events);
+        self::assertSame('2026-11-14 10:30:45', $result->processedAt?->format('Y-m-d H:i:s'));
     }
 
     public function testAnUnconfirmedAttemptGivesItsNumberToTheApplication(): void

@@ -15,16 +15,16 @@ revise el resultado con tus casos reales.
 
 | Dato | De dónde sale |
 |---|---|
-| Letra y `Código Nº` (`001`, `006`, `011`, …) | La clase y el tipo del comprobante. |
+| Letra y `Código Nº` (`001`, `006`, `011`, …) | `$result->class` y `$result->voucherType`. |
 | `FACTURA`, `NOTA DE DÉBITO` o `NOTA DE CRÉDITO` | `$result->kind`. |
 | Número `00002-00000050` | `$result->salesPoint` y `$result->number`. |
 | Fecha | `$result->date`. |
 | Emisor: razón social, nombre de fantasía (si tiene), domicilio comercial, CUIT, condición frente al IVA, ingresos brutos (o la condición de no contribuyente) e `INICIO DE ACTIVIDADES` | Tu sistema. |
-| Receptor: nombre, domicilio, documento y condición frente al IVA | Nombre y domicilio, tu sistema; obligatorios salvo para consumidor final. Documento y condición, el `Receiver`. |
+| Receptor: nombre, domicilio, documento y condición frente al IVA | Nombre y domicilio, tu sistema; obligatorios salvo para consumidor final. Documento y condición, `$result->documentType`, `$result->document` y `$result->receiverVatCondition`. |
 | Condiciones de venta (contado, cuenta corriente, …) y remitos, si los hay | Tu sistema. |
-| Período de servicio y vencimiento del pago, si es de servicios | El `Invoice`. |
+| Período de servicio y vencimiento del pago, si es de servicios | `$result->service`. |
 | Líneas: descripción, cantidad, precio unitario, bonificación e importe | Tu sistema; los importes, del `Invoice`. |
-| Subtotal, exento, no gravado, IVA por alícuota, otros tributos y total | `$result->totals`. |
+| Subtotal, exento, no gravado, IVA por alícuota, otros tributos y total | `$result->totals` y `$result->otherTaxes`. |
 | `C.A.E. N°` y `Fecha Vto.:` | `$result->authorization`. |
 | QR | `$result->qr`. |
 

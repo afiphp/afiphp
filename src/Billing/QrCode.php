@@ -6,6 +6,7 @@ namespace Afiphp\Billing;
 
 use Afiphp\Internal\Billing\Amounts;
 use Afiphp\Internal\Billing\InvoiceMapper;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /**
@@ -19,35 +20,79 @@ final class QrCode
 
     /**
      * @param int $total Integer cents.
-     * @param Receiver|null $receiver Optional in RG 4892: omit it when the receiver data may have changed.
+     * @param int|null $documentType The receiver's document type code (DocTipo); optional in RG 4892, with
+     *     $document: omit both when the receiver data may have changed.
      */
     public static function url(
         string $issuerCuit,
         InvoiceReference $voucher,
         int $total,
         string $cae,
-        ?Receiver $receiver = null,
         ?Currency $currency = null,
+        ?int $documentType = null,
+        ?string $document = null,
+    ): string {
+        $currency ??= Currency::pesos();
+
+        return self::encode(
+            $issuerCuit,
+            $voucher->date,
+            $voucher->salesPoint,
+            InvoiceMapper::type($voucher->class, $voucher->kind),
+            $voucher->number,
+            $total,
+            InvoiceMapper::currency($currency),
+            $currency->exchangeRate,
+            $documentType,
+            $document,
+            $cae,
+        );
+    }
+
+    /**
+     * The URL from ARCA's own codes and values.
+     * @internal Used by Arca to build IssueResult::$qr.
+     */
+    public static function encode(
+        string $issuerCuit,
+        DateTimeImmutable $date,
+        int $salesPoint,
+        int $voucherType,
+        int $number,
+        int $total,
+        string $currency,
+        string $exchangeRate,
+        ?int $documentType,
+        ?string $document,
+        string $cae,
     ): string {
         Receiver::validateCuit($issuerCuit);
         if (!preg_match('/^[0-9]{14}$/D', $cae) || $cae === '00000000000000') {
             throw new InvalidArgumentException('Invalid authorization code.');
         }
-        $currency ??= Currency::pesos();
+        if (($documentType === null) !== ($document === null)) {
+            throw new InvalidArgumentException('Give both the document type and the document, or neither.');
+        }
+        if ($document !== null && !preg_match('/^[0-9]{1,20}$/D', $document)) {
+            throw new InvalidArgumentException('The document must be digits only.');
+        }
+        if (!preg_match('/^[0-9]{1,13}(\.[0-9]{1,6})?$/D', $exchangeRate)) {
+            throw new InvalidArgumentException('The exchange rate must be a decimal string.');
+        }
         $fields = [
             'ver' => '1',
-            'fecha' => json_encode($voucher->date->format('Y-m-d'), JSON_THROW_ON_ERROR),
+            'fecha' => json_encode($date->format('Y-m-d'), JSON_THROW_ON_ERROR),
             'cuit' => self::integer($issuerCuit),
-            'ptoVta' => self::integer($voucher->salesPoint),
-            'tipoCmp' => self::integer(InvoiceMapper::type($voucher->class, $voucher->kind)),
-            'nroCmp' => self::integer($voucher->number),
+            'ptoVta' => self::integer($salesPoint),
+            'tipoCmp' => self::integer($voucherType),
+            'nroCmp' => self::integer($number),
             'importe' => Amounts::decimal($total),
-            'moneda' => json_encode(InvoiceMapper::currency($currency), JSON_THROW_ON_ERROR),
-            'ctz' => $currency->exchangeRate,
+            'moneda' => json_encode($currency, JSON_THROW_ON_ERROR),
+            'ctz' => $exchangeRate,
         ];
-        if ($receiver !== null) {
-            $fields['tipoDocRec'] = self::integer($receiver->documentType->value);
-            $fields['nroDocRec'] = self::integer($receiver->document);
+        if ($documentType !== null && $document !== null) {
+            $fields['tipoDocRec'] = self::integer($documentType);
+            $fields['nroDocRec'] = self::integer($document);
         }
         $fields['tipoCodAut'] = '"E"';
         $fields['codAut'] = self::integer($cae);

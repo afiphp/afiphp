@@ -5,18 +5,24 @@ declare(strict_types=1);
 namespace Tests;
 
 use Afiphp\Arca;
+use Afiphp\Billing\ArcaMessage;
+use Afiphp\Billing\AssociatedVoucher;
+use Afiphp\Billing\Buyer;
 use Afiphp\Billing\Currency;
 use Afiphp\Billing\Invoice;
 use Afiphp\Billing\InvoiceClass;
 use Afiphp\Billing\InvoiceKind;
 use Afiphp\Billing\InvoiceReference;
 use Afiphp\Billing\Item;
+use Afiphp\Billing\OptionalField;
 use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\OtherTaxType;
 use Afiphp\Billing\Receiver;
 use Afiphp\Billing\ServicePeriod;
+use Afiphp\Billing\TaxDetail;
 use Afiphp\Billing\VatCondition;
 use Afiphp\Billing\VatRate;
+use Afiphp\Billing\VatSubtotal;
 use Afiphp\Configuration;
 use Afiphp\Credentials;
 use Afiphp\Environment;
@@ -373,7 +379,7 @@ final class QueriesTest extends TestCase
         self::assertSame(['lookup', 6, 2, 51], $gateway->calls[array_key_last($gateway->calls)]);
     }
 
-    public function testVoucherReportsAnUnidentifiedConsumerWithoutReceiver(): void
+    public function testVoucherKeepsADocumentAfiphpDoesNotIssueTo(): void
     {
         $gateway = self::recordingGateway();
         $client = $this->client($gateway);
@@ -394,11 +400,124 @@ final class QueriesTest extends TestCase
             return $found;
         };
         $voucher = $client->voucher(InvoiceClass::B, 2, 50);
-        self::assertNull($voucher?->receiver);
+        self::assertSame([99, '0', 5], [
+            $voucher?->documentType,
+            $voucher?->document,
+            $voucher?->receiverVatCondition,
+        ]);
         self::assertSame(12100, $voucher?->totals->total);
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('document type 99');
         $client->fullCreditNote($voucher->invoiceReference(), self::today());
+    }
+
+    public function testIssueReturnsWhatArcaAnswersAndWhatItAuthorized(): void
+    {
+        $gateway = new FakeFiscalGateway();
+        $gateway->onAuthorize = static function (array $request) use ($gateway): object {
+            $gateway->last = 50;
+            $response = FakeFiscalGateway::approved($request);
+            $response->FeCabResp->FchProceso = '20261114103045';
+            $response->FeCabResp->Reproceso = 'S';
+            $response->FeDetResp->FECAEDetResponse[0]->Observaciones = (object) ['Obs' => [
+                (object) ['Code' => 10217, 'Msg' => 'Observada'],
+            ]];
+            $response->Events = (object) ['Evt' => (object) ['Code' => 15, 'Msg' => 'Aviso']];
+
+            return $response;
+        };
+        $original = new InvoiceReference(InvoiceClass::A, 2, 40, self::today());
+        $result = $this->client($gateway)->issue(new Invoice(
+            2,
+            Receiver::business('20111111112', VatCondition::MONOTRIBUTISTA),
+            [Item::amount(12100, VatRate::STANDARD_21)],
+            self::today(),
+            service: new ServicePeriod(self::today(), self::today(), self::today()),
+            kind: InvoiceKind::CREDIT_NOTE,
+            original: $original,
+            otherTaxes: [new OtherTax(OtherTaxType::GROSS_INCOME_PERCEPTION, 'IIBB', 10000, '2.5')],
+        ));
+
+        self::assertSame([3, 2, 80, '20111111112', 6], [
+            $result->voucherType,
+            $result->concept,
+            $result->documentType,
+            $result->document,
+            $result->receiverVatCondition,
+        ]);
+        self::assertSame(['PES', '1', null], [$result->currency, $result->exchangeRate, $result->paidInSameCurrency]);
+        self::assertEquals([new ArcaMessage(10217, 'Observada')], $result->observations);
+        self::assertEquals([new ArcaMessage(15, 'Aviso')], $result->events);
+        self::assertSame('2026-11-14 10:30:45', $result->processedAt?->format('Y-m-d H:i:s'));
+        self::assertTrue($result->reprocessed);
+        self::assertEquals([new TaxDetail(7, 'IIBB', 10000, '2.50', 250)], $result->otherTaxes);
+        self::assertEquals(
+            [new AssociatedVoucher(1, 2, 40, '20111111112', $original->date)],
+            $result->associatedVouchers,
+        );
+        self::assertSame(VatRate::STANDARD_21->value, $result->totals->vatByRate[0]->rate);
+        self::assertSame([[], [], []], [$result->optionalFields, $result->buyers, $result->activities]);
+    }
+
+    public function testVoucherReturnsEverythingArcaHas(): void
+    {
+        $gateway = self::recordingGateway();
+        $client = $this->client($gateway);
+        $client->issue(
+            new Invoice(
+                2,
+                Receiver::finalConsumerWithDni('12345678'),
+                [Item::amount(12100, VatRate::STANDARD_21)],
+                self::today(),
+            ),
+        );
+        $original = $gateway->onLookup;
+        $gateway->onLookup = static function (int ...$coordinates) use ($original): object {
+            $found = $original(...$coordinates);
+            // A rate afiphp does not know is returned, not refused.
+            $found->Iva = (object) ['AlicIva' => [(object) ['Id' => 77, 'BaseImp' => 100.0, 'Importe' => 21.0]]];
+            unset($found->CondicionIVAReceptorId);
+            $found->FchProceso = '20261114093000';
+            $found->Opcionales = (object) ['Opcional' => [(object) ['Id' => '2101', 'Valor' => '0170']]];
+            $found->Compradores = (object) ['Comprador' => (object) [
+                'DocTipo' => 80,
+                'DocNro' => 20111111112,
+                'Porcentaje' => 50.5,
+            ]];
+            $found->Actividades = (object) ['Actividad' => [(object) ['Id' => 620100], (object) ['Id' => 1]]];
+            $found->CbtesAsoc = (object) ['CbteAsoc' => (object) ['Tipo' => 6, 'PtoVta' => 2, 'Nro' => 7]];
+            $found->PeriodoAsoc = (object) ['FchDesde' => '20261001', 'FchHasta' => '20261031'];
+            $found->Observaciones = (object) ['Obs' => (object) ['Code' => 1, 'Msg' => 'Uno']];
+
+            return (object) [
+                'ResultGet' => $found,
+                'Events' => (object) ['Evt' => (object) ['Code' => 2, 'Msg' => 'Dos']],
+            ];
+        };
+        $voucher = $client->voucher(InvoiceClass::B, 2, 50);
+
+        self::assertNotNull($voucher);
+        self::assertEquals([new VatSubtotal(77, 10000, 2100)], $voucher->totals->vatByRate);
+        self::assertNull($voucher->receiverVatCondition);
+        self::assertSame([96, '12345678'], [$voucher->documentType, $voucher->document]);
+        self::assertSame('2026-11-14 09:30:00', $voucher->processedAt?->format('Y-m-d H:i:s'));
+        self::assertFalse($voucher->reprocessed);
+        self::assertEquals([new OptionalField('2101', '0170')], $voucher->optionalFields);
+        self::assertEquals([new Buyer(80, '20111111112', 50.5)], $voucher->buyers);
+        self::assertSame([620100, 1], $voucher->activities);
+        self::assertEquals([new AssociatedVoucher(6, 2, 7, null, null)], $voucher->associatedVouchers);
+        self::assertSame(['2026-10-01', '2026-10-31'], [
+            $voucher->associatedPeriod?->from->format('Y-m-d'),
+            $voucher->associatedPeriod?->to->format('Y-m-d'),
+        ]);
+        self::assertEquals([new ArcaMessage(1, 'Uno')], $voucher->observations);
+        self::assertEquals([new ArcaMessage(2, 'Dos')], $voucher->events);
+        self::assertStringContainsString('"tipoDocRec":96,"nroDocRec":12345678', self::qrJson($voucher->qr));
+    }
+
+    private static function qrJson(string $url): string
+    {
+        return (string) base64_decode(substr($url, (int) strpos($url, '?p=') + 3), true);
     }
 
     /** @param \Closure(object): void $tamper */
@@ -441,7 +560,7 @@ final class QueriesTest extends TestCase
         ];
     }
 
-    public function testVoucherRefusesAnotherVoucherAndUnsupportedCurrencies(): void
+    public function testVoucherRefusesAnotherVoucherAndReturnsAnyCurrency(): void
     {
         $gateway = self::recordingGateway();
         $client = $this->client($gateway);
@@ -468,12 +587,20 @@ final class QueriesTest extends TestCase
         $gateway->onLookup = static function (int ...$coordinates) use ($original): object {
             $found = $original(...$coordinates);
             $found->MonId = '060';
+            $found->MonCotiz = '1650.250000';
+            $found->CanMisMonExt = 'S';
 
             return $found;
         };
-        $this->expectException(\UnexpectedValueException::class);
-        $this->expectExceptionMessage('060');
-        $client->voucher(InvoiceClass::B, 2, 50);
+        $voucher = $client->voucher(InvoiceClass::B, 2, 50);
+        self::assertSame(['060', '1650.25', true], [
+            $voucher?->currency,
+            $voucher?->exchangeRate,
+            $voucher?->paidInSameCurrency,
+        ]);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('currency 060');
+        $client->fullCreditNote($voucher->invoiceReference(), self::today());
     }
 
     public function testFullCreditNoteMirrorsTheOriginalExactly(): void

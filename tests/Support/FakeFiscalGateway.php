@@ -47,7 +47,10 @@ final class FakeFiscalGateway implements FiscalGateway
     public function lookup(int $type, int $salesPoint, int $number): object
     {
         $this->calls[] = ['lookup', $type, $salesPoint, $number];
-        return $this->onLookup === null ? (object) [] : ($this->onLookup)($type, $salesPoint, $number);
+        $found = $this->onLookup === null ? (object) [] : ($this->onLookup)($type, $salesPoint, $number);
+
+        // Tests give the voucher (ResultGet); ARCA answers it inside the whole result.
+        return property_exists($found, 'ResultGet') ? $found : (object) ['ResultGet' => $found];
     }
 
     public function dollarRate(?\DateTimeImmutable $date): string

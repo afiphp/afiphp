@@ -14,7 +14,6 @@ use Afiphp\Billing\Taxpayer;
 use Afiphp\Exceptions\ArcaUnavailable;
 use Afiphp\Exceptions\ConfigurationError;
 use Afiphp\Internal\Billing\FiscalGateway;
-use Afiphp\Internal\Billing\FoundVoucher;
 use Afiphp\Internal\Billing\InvoiceCalculator;
 use Afiphp\Internal\Billing\InvoiceMapper;
 use Afiphp\Internal\Billing\Issuance;
@@ -164,9 +163,7 @@ final class Arca
         int $number,
         InvoiceKind $kind = InvoiceKind::INVOICE,
     ): ?IssueResult {
-        $found = $this->find($class, $salesPoint, $number, $kind);
-
-        return $found === null ? null : VoucherReader::result($found, $this->configuration->cuit);
+        return $this->find($class, $salesPoint, $number, $kind);
     }
 
     /**
@@ -246,7 +243,7 @@ final class Arca
         return $this->issuance->retryIssue($invoice, $unconfirmedNumber);
     }
 
-    private function find(InvoiceClass $class, int $salesPoint, int $number, InvoiceKind $kind): ?FoundVoucher
+    private function find(InvoiceClass $class, int $salesPoint, int $number, InvoiceKind $kind): ?IssueResult
     {
         self::assertCoordinates($salesPoint, $number);
         try {
@@ -258,7 +255,7 @@ final class Arca
             throw $exception;
         }
 
-        return VoucherReader::read($found, $class, $kind, $salesPoint, $number);
+        return VoucherReader::read($found, $class, $kind, $salesPoint, $number, $this->configuration->cuit);
     }
 
     private static function assertCoordinates(int $salesPoint, int $number): void

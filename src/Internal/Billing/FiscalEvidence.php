@@ -41,7 +41,7 @@ final class FiscalEvidence
             return self::unknown('contradictory_authorization');
         }
         try {
-            $observations = WsResponse::messages($detail->Observaciones->Obs ?? null);
+            $observations = WsResponse::arcaMessages($detail->Observaciones->Obs ?? null);
             if ($detail->Resultado === 'R') {
                 if (
                     !in_array($detail->CAE ?? null, [null, '', '0', 0], true)
@@ -61,6 +61,9 @@ final class FiscalEvidence
                 'cae' => $authorization->cae,
                 'expires' => $authorization->expiresOn->format('Y-m-d'),
                 'observations' => $observations,
+                'events' => self::events($response),
+                'processedAt' => self::timestamp($header->FchProceso ?? null),
+                'reprocessed' => ($header->Reproceso ?? null) === 'S',
             ];
         } catch (UnexpectedValueException) {
             return self::unknown('invalid_observations');
@@ -206,6 +209,43 @@ final class FiscalEvidence
         }
 
         return ['FchDesde' => $from, 'FchHasta' => $to];
+    }
+
+    /**
+     * ARCA's notices about the service. They never decide an authorization, so malformed ones are dropped.
+     * @return list<\Afiphp\Billing\ArcaMessage>
+     */
+    public static function events(object $response): array
+    {
+        try {
+            return WsResponse::arcaMessages($response->Events->Evt ?? null);
+        } catch (UnexpectedValueException) {
+            return [];
+        }
+    }
+
+    /** FchProceso: yyyymmddhhmmss, or yyyymmdd. Null when absent or malformed: it never decides anything. */
+    public static function timestamp(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) && !is_int($value)) {
+            return null;
+        }
+        $text = (string) $value;
+        $format = match (strlen($text)) {
+            14 => '!YmdHis',
+            8 => '!Ymd',
+            default => null,
+        };
+        if ($format === null || !preg_match('/^[0-9]+$/D', $text)) {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat(
+            $format,
+            $text,
+            new \DateTimeZone('America/Argentina/Buenos_Aires'),
+        );
+
+        return $date !== false && $date->format(substr($format, 1)) === $text ? $date : null;
     }
 
     private static function unknown(string $reason): array

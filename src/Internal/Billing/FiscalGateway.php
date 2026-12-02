@@ -23,7 +23,10 @@ interface FiscalGateway
 
     public function authorize(array $request): object;
 
-    /** FECompConsultar. Throws a WsException with only code 602 when the number is empty. */
+    /**
+     * FECompConsultar: the whole result, with ResultGet and Events. Throws a WsException with only code 602
+     * when the number is empty.
+     */
     public function lookup(int $type, int $salesPoint, int $number): object;
 
     /** ARCA's published dollar rate, already validated as a Currency::dollars() string. */

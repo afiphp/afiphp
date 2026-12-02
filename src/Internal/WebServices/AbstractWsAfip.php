@@ -53,7 +53,8 @@ abstract class AbstractWsAfip
 
     abstract protected function service(): string;
 
-    public function execute(string $method, array $params = []): object
+    /** @param bool $unwrap Return ResultGet instead of the whole result, when the result has one. */
+    public function execute(string $method, array $params = [], bool $unwrap = true): object
     {
         if (!preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D', $method)) {
             throw new InvalidArgumentException('Invalid SOAP method name.');
@@ -99,7 +100,7 @@ abstract class AbstractWsAfip
 
             throw $this->service() === self::WSFE ? Failures::fromWsfeError($error) : $error;
         }
-        if (!property_exists($result, 'ResultGet')) {
+        if (!$unwrap || !property_exists($result, 'ResultGet')) {
             return $result;
         }
         if (!is_object($result->ResultGet)) {

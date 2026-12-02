@@ -64,7 +64,7 @@ final class InvoiceCalculator
                 $untaxed = Amounts::add($untaxed, $item->amount);
                 continue;
             }
-            $key = $item->vat->name;
+            $key = $item->vat->value;
             $groups[$key] ??= [
                 'rate' => $item->vat,
                 'net' => 0,
@@ -85,7 +85,7 @@ final class InvoiceCalculator
             }
             $net = Amounts::add($net, $base);
             $vat = Amounts::add($vat, $tax);
-            $subtotals[] = new VatSubtotal($group['rate'], $base, $tax);
+            $subtotals[] = new VatSubtotal($group['rate']->value, $base, $tax);
         }
         $otherTaxes = 0;
         foreach ($invoice->otherTaxes as $tax) {

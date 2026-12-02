@@ -419,7 +419,7 @@ final class BillingTest extends TestCase
         self::assertSame(10000, $preview->net);
         self::assertSame(0, $preview->exempt);
         self::assertCount(1, $preview->vatByRate);
-        self::assertSame(VatRate::ZERO, $preview->vatByRate[0]->rate);
+        self::assertSame(VatRate::ZERO->value, $preview->vatByRate[0]->rate);
     }
 
     public function testVatPerceptionCannotBeCollectedOnClassC(): void

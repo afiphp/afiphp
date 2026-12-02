@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Afiphp\Internal\Billing;
 
+use Afiphp\Billing\ArcaMessage;
+use Afiphp\Billing\AssociatedVoucher;
 use Afiphp\Billing\Authorization;
 use Afiphp\Billing\Invoice;
-use Afiphp\Billing\InvoiceReference;
 use Afiphp\Billing\IssueResult;
+use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\Preview;
 use Afiphp\Billing\QrCode;
+use Afiphp\Billing\TaxDetail;
 use Afiphp\Configuration;
 use Afiphp\Exceptions\ArcaUnavailable;
 use Afiphp\Exceptions\ConfigurationError;
@@ -232,10 +235,11 @@ final class Issuance
             return $this->authorized(
                 $invoice,
                 $totals,
+                $type,
                 $number,
                 $invoice->date,
                 new Authorization($evidence['cae'], InvoiceMapper::parseDate($evidence['expires'])),
-                $evidence['observations'],
+                $evidence,
             );
         }
         if ($evidence['status'] === 'rejected') {
@@ -271,52 +275,104 @@ final class Issuance
 
             throw $exception;
         }
-        $evidence = $compare($found, $this->request($invoice, $totals, $type, $number));
+        $voucher = VoucherReader::resultGet($found);
+        $evidence = $compare($voucher, $this->request($invoice, $totals, $type, $number));
 
         return match ($evidence['status']) {
             'authorized' => $this->authorized(
                 $invoice,
                 $totals,
+                $type,
                 $number,
                 InvoiceMapper::parseDate($evidence['date']),
                 new Authorization($evidence['cae'], InvoiceMapper::parseDate($evidence['expires'])),
-                [],
+                [
+                    'observations' => VoucherReader::lenientMessages($voucher),
+                    'events' => FiscalEvidence::events($found),
+                    'processedAt' => FiscalEvidence::timestamp($voucher->FchProceso ?? null),
+                    'reprocessed' => false,
+                ],
             ),
             'conflict' => VoucherLookup::Other,
             default => throw new RuntimeException("ARCA's voucher could not be compared: {$evidence['reason']}."),
         };
     }
 
-    /** @param list<string> $observations */
+    /**
+     * What ARCA authorized is the invoice as sent: the fields ARCA does not echo come from it.
+     * @param array{observations: list<ArcaMessage>, events: list<ArcaMessage>, processedAt: ?DateTimeImmutable, reprocessed: bool} $arca
+     */
     private function authorized(
         Invoice $invoice,
         Preview $totals,
+        int $type,
         int $number,
         DateTimeImmutable $date,
         Authorization $authorization,
-        array $observations,
+        array $arca,
     ): IssueResult {
-        $voucher = new InvoiceReference($totals->class, $invoice->salesPoint, $number, $date, $invoice->kind);
+        $cuit = $this->configuration->cuit;
+        $receiver = $invoice->receiver;
+        $currency = InvoiceMapper::currency($invoice->currency);
+        $original = $invoice->original;
 
         return new IssueResult(
             $totals->class,
             $invoice->kind,
+            $type,
             $invoice->salesPoint,
             $number,
             $date,
+            InvoiceMapper::concept($invoice),
+            $receiver->documentType->value,
+            $receiver->document,
+            $receiver->vatCondition->value,
+            $currency,
+            $invoice->currency->exchangeRate,
+            $invoice->currency->paidInSameCurrency,
             $totals,
-            $authorization,
-            $observations,
-            QrCode::url(
-                $this->configuration->cuit,
-                $voucher,
-                $totals->total,
-                $authorization->cae,
-                $invoice->receiver,
-                $invoice->currency,
+            array_map(
+                static fn (OtherTax $tax): TaxDetail => new TaxDetail(
+                    $tax->type->value,
+                    $tax->description,
+                    $tax->base,
+                    $tax->percentage,
+                    $tax->amount,
+                ),
+                $invoice->otherTaxes,
             ),
-            $invoice->receiver,
-            $invoice->currency,
+            $invoice->service,
+            $original === null
+                ? []
+                : [new AssociatedVoucher(
+                    InvoiceMapper::type($original->class, $original->kind),
+                    $original->salesPoint,
+                    $original->number,
+                    $cuit,
+                    $original->date,
+                )],
+            $invoice->period,
+            [],
+            [],
+            [],
+            $authorization,
+            $arca['observations'],
+            $arca['events'],
+            $arca['processedAt'],
+            $arca['reprocessed'],
+            QrCode::encode(
+                $cuit,
+                $date,
+                $invoice->salesPoint,
+                $type,
+                $number,
+                $totals->total,
+                $currency,
+                $invoice->currency->exchangeRate,
+                $receiver->documentType->value,
+                $receiver->document,
+                $authorization->cae,
+            ),
         );
     }
 

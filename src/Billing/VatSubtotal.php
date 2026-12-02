@@ -7,8 +7,9 @@ namespace Afiphp\Billing;
 /** Base and VAT amount in integer cents. */
 final readonly class VatSubtotal
 {
+    /** @param int $rate ARCA's VAT rate code: VatRate::tryFrom($rate) when afiphp knows it. */
     public function __construct(
-        public VatRate $rate,
+        public int $rate,
         public int $base,
         public int $amount,
     ) {}

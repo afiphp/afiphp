@@ -36,14 +36,10 @@ final class InvoiceMapper
         );
     }
 
-    /** The Id of an Iva row. Exempt and untaxed amounts never go in one. */
-    public static function rate(VatRate $rate): int
+    /** 1 products, 2 services, 3 products and services. */
+    public static function concept(Invoice $invoice): int
     {
-        if ($rate === VatRate::EXEMPT || $rate === VatRate::UNTAXED) {
-            throw new \LogicException('Exempt/untaxed has no VAT rate code.');
-        }
-
-        return $rate->value;
+        return $invoice->service === null ? 1 : ($invoice->service->includesProducts ? 3 : 2);
     }
 
     public static function currency(Currency $currency): string
@@ -55,7 +51,7 @@ final class InvoiceMapper
     {
         $detail = [
             'CbteFch' => $invoice->date->format('Ymd'),
-            'Concepto' => $invoice->service === null ? 1 : ($invoice->service->includesProducts ? 3 : 2),
+            'Concepto' => self::concept($invoice),
             'DocTipo' => $invoice->receiver->documentType->value,
             'DocNro' => $invoice->receiver->document,
             'CondicionIVAReceptorId' => $invoice->receiver->vatCondition->value,
@@ -78,7 +74,7 @@ final class InvoiceMapper
         }
         if ($totals->vatByRate !== []) {
             $detail['Iva'] = ['AlicIva' => array_map(static fn ($rate): array => [
-                'Id' => self::rate($rate->rate),
+                'Id' => $rate->rate,
                 'BaseImp' => Amounts::decimal($rate->base),
                 'Importe' => Amounts::decimal($rate->amount),
             ], $totals->vatByRate)];

@@ -33,7 +33,7 @@ final class WsFeV1 extends AbstractWsAfip implements FiscalGateway
         $this->tickets = $tickets ?? new WsAa($configuration);
     }
 
-    public function execute(string $method, array $params = []): object
+    public function execute(string $method, array $params = [], bool $unwrap = true): object
     {
         if ($method !== 'FEDummy') {
             try {
@@ -44,7 +44,7 @@ final class WsFeV1 extends AbstractWsAfip implements FiscalGateway
             }
         }
 
-        return parent::execute($method, $params);
+        return parent::execute($method, $params, $unwrap);
     }
 
     public function status(): ServiceStatus
@@ -146,11 +146,15 @@ final class WsFeV1 extends AbstractWsAfip implements FiscalGateway
 
     public function lookup(int $type, int $salesPoint, int $number): object
     {
-        return $this->execute('FECompConsultar', ['FeCompConsReq' => [
-            'CbteTipo' => $type,
-            'PtoVta' => $salesPoint,
-            'CbteNro' => $number,
-        ]]);
+        return $this->execute(
+            'FECompConsultar',
+            ['FeCompConsReq' => [
+                'CbteTipo' => $type,
+                'PtoVta' => $salesPoint,
+                'CbteNro' => $number,
+            ]],
+            false,
+        );
     }
 
     public function dollarRate(?DateTimeImmutable $date): string

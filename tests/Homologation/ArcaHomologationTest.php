@@ -212,7 +212,12 @@ final class ArcaHomologationTest extends TestCase
         $found = $arca->voucher($result->class, $result->salesPoint, $result->number);
         self::assertNotNull($found);
         self::assertEquals($result->totals, $found->totals);
-        self::assertEquals($result->receiver, $found->receiver);
+        self::assertSame([$result->documentType, $result->document, $result->receiverVatCondition], [
+            $found->documentType,
+            $found->document,
+            $found->receiverVatCondition,
+        ]);
+        self::assertNotNull($found->processedAt);
         self::assertSame($result->qr, $found->qr);
         self::assertSame($result->number, $arca->lastNumber($result->salesPoint, $result->class));
 

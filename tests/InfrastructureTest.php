@@ -8,6 +8,7 @@ use Afiphp\Exceptions\ArcaUnavailable;
 use Afiphp\Exceptions\ConfigurationError;
 use Afiphp\Exceptions\InvalidResponseException;
 use Afiphp\Exceptions\WsException;
+use Afiphp\Internal\Billing\VoucherReader;
 use Afiphp\Internal\WebServices\Ticket;
 use Afiphp\Internal\WebServices\WsFeV1;
 use Tests\Support\FakeTicketProvider;
@@ -192,7 +193,7 @@ final class InfrastructureTest extends TestCase
     {
         $transport = new FakeTransport(static fn (): object => (object) ['ResultGet' => null]);
         $this->expectException(InvalidResponseException::class);
-        $this->wsfe($transport)->lookup(1, 2, 50);
+        VoucherReader::resultGet($this->wsfe($transport)->lookup(1, 2, 50));
     }
 
     public function testMissingLastNumberAndWrongSeriesCannotAllocateInvoiceOne(): void

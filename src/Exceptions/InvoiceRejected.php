@@ -9,7 +9,7 @@ use RuntimeException;
 /** ARCA rejected the invoice: nothing was authorized. Fix what the observations say and issue it again. */
 final class InvoiceRejected extends RuntimeException
 {
-    /** @param list<string> $observations */
+    /** @param list<\Afiphp\Billing\ArcaMessage> $observations Why ARCA rejected it. */
     public function __construct(
         public readonly int $number,
         public readonly array $observations,
