@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Afiphp\Billing;
 
-/** Receiver identification. */
-enum DocumentType
+/** Receiver identification, valued by ARCA's code (DocTipo). */
+enum DocumentType: int
 {
-    case CUIT;
-    case CUIL;
-    case DNI;
+    case CUIT = 80;
+    case CUIL = 86;
+    case DNI = 96;
 }

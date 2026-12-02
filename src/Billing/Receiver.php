@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Afiphp\Billing;
 
-use Afiphp\Internal\Billing\InvoiceMapper;
 use InvalidArgumentException;
 
 final readonly class Receiver
@@ -54,12 +53,7 @@ final readonly class Receiver
      */
     public static function fromArcaDocument(int $documentType, string $number, VatCondition $vatCondition): self
     {
-        $type = null;
-        foreach (DocumentType::cases() as $case) {
-            if (InvoiceMapper::documentType($case) === $documentType) {
-                $type = $case;
-            }
-        }
+        $type = DocumentType::tryFrom($documentType);
 
         return match (true) {
             $type === null => throw new InvalidArgumentException(

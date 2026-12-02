@@ -210,10 +210,12 @@ Campos: `cuit`, `name`, `personType`, `vatCondition` (`?VatCondition`),
 | `DocumentType` | `CUIT`, `CUIL`, `DNI` |
 | `OtherTaxType` | `NATIONAL`, `PROVINCIAL`, `MUNICIPAL`, `INTERNAL`, `GROSS_INCOME`, `VAT_PERCEPTION`, `GROSS_INCOME_PERCEPTION`, `MUNICIPAL_PERCEPTION`, `OTHER_PERCEPTION`, `OTHER` |
 
-Si tu sistema guarda los códigos de ARCA, convertilos con
-`VatCondition::fromArcaCode(int $code)` (`CondicionIVAReceptorId`) y
-`VatRate::fromArcaCode(int $code)` (`Id` de la alícuota). Un código desconocido
-lanza `InvalidArgumentException`. Exento y no gravado no tienen código.
+`VatCondition`, `VatRate`, `DocumentType` y `OtherTaxType` tienen como valor el
+código de ARCA: `VatCondition::RESPONSABLE_INSCRIPTO->value` es `1` y
+`VatCondition::tryFrom(1)` es `RESPONSABLE_INSCRIPTO`. `tryFrom()` devuelve
+`null` para un código que afiphp no conoce. `VatRate::EXEMPT` (2) y
+`VatRate::UNTAXED` (1) usan los códigos de la tabla de IVA de ARCA, pero WSFE
+nunca los recibe como alícuota.
 
 ## Excepciones
 

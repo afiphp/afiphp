@@ -192,10 +192,9 @@ final class BillingTest extends TestCase
             VatRate::INCREASED_27,
         ] as $rate) {
             $codes[$rate->name] = [
-                InvoiceMapper::rate($rate),
+                $rate->value,
                 InvoiceCalculator::basisPoints($rate),
             ];
-            self::assertSame($rate, VatRate::fromArcaCode(InvoiceMapper::rate($rate)));
         }
         self::assertSame(
             [
@@ -251,7 +250,7 @@ final class BillingTest extends TestCase
     {
         $codes = [];
         foreach (OtherTaxType::cases() as $type) {
-            $codes[$type->name] = InvoiceMapper::taxType($type);
+            $codes[$type->name] = $type->value;
         }
         self::assertSame(
             [

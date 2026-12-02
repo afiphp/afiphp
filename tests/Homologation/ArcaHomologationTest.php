@@ -116,19 +116,19 @@ final class ArcaHomologationTest extends TestCase
             VatRate::STANDARD_21,
             VatRate::INCREASED_27,
         ] as $rate) {
-            self::assertContains(InvoiceMapper::rate($rate), $rates, $rate->name);
+            self::assertContains($rate->value, $rates, $rate->name);
         }
         $taxes = $ids($ws->execute('FEParamGetTiposTributos'), 'TributoTipo');
         foreach (OtherTaxType::cases() as $type) {
-            self::assertContains(InvoiceMapper::taxType($type), $taxes, $type->name);
+            self::assertContains($type->value, $taxes, $type->name);
         }
         $conditions = $ids($ws->execute('FEParamGetCondicionIvaReceptor'), 'CondicionIvaReceptor');
         foreach (VatCondition::cases() as $condition) {
-            self::assertContains(InvoiceMapper::condition($condition), $conditions, $condition->name);
+            self::assertContains($condition->value, $conditions, $condition->name);
         }
         $documents = $ids($ws->execute('FEParamGetTiposDoc'), 'DocTipo');
         foreach (DocumentType::cases() as $type) {
-            self::assertContains(InvoiceMapper::documentType($type), $documents, $type->name);
+            self::assertContains($type->value, $documents, $type->name);
         }
         try {
             $points = array_map(

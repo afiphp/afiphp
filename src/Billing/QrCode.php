@@ -46,7 +46,7 @@ final class QrCode
             'ctz' => $currency->exchangeRate,
         ];
         if ($receiver !== null) {
-            $fields['tipoDocRec'] = self::integer(InvoiceMapper::documentType($receiver->documentType));
+            $fields['tipoDocRec'] = self::integer($receiver->documentType->value);
             $fields['nroDocRec'] = self::integer($receiver->document);
         }
         $fields['tipoCodAut'] = '"E"';

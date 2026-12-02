@@ -98,10 +98,9 @@ final class VoucherReader
             if ($base === null || $amount === null || $id === null || strlen($id) > 3) {
                 throw self::invalid("ARCA's voucher has an invalid VAT row.", $found);
             }
-            try {
-                $rate = VatRate::fromArcaCode((int) $id);
-            } catch (InvalidArgumentException $exception) {
-                throw self::invalid("ARCA's voucher has an unknown VAT rate.", $found, $exception);
+            $rate = VatRate::tryFrom((int) $id);
+            if ($rate === null || $rate === VatRate::EXEMPT || $rate === VatRate::UNTAXED) {
+                throw self::invalid("ARCA's voucher has an unknown VAT rate.", $found);
             }
             if (isset($vatByRate[$rate->name])) {
                 throw self::invalid("ARCA's voucher repeats the VAT rate {$rate->name}.", $found);
@@ -181,13 +180,10 @@ final class VoucherReader
         );
         $condition = FiscalEvidence::integer($found->CondicionIVAReceptorId ?? null);
         $receiver = null;
-        if ($condition !== null && strlen($condition) <= 3) {
+        $vatCondition = $condition !== null && strlen($condition) <= 3 ? VatCondition::tryFrom((int) $condition) : null;
+        if ($vatCondition !== null) {
             try {
-                $receiver = Receiver::fromArcaDocument(
-                    $documentType,
-                    $document,
-                    VatCondition::fromArcaCode((int) $condition),
-                );
+                $receiver = Receiver::fromArcaDocument($documentType, $document, $vatCondition);
             } catch (InvalidArgumentException) {
                 // Another document type, such as 99 (unidentified final consumer): not representable.
             }
@@ -328,7 +324,14 @@ final class VoucherReader
         $otherTaxes = [];
         foreach ($original->otherTaxes as $row) {
             try {
-                $tax = new OtherTax(self::taxType($row['id']), $row['description'], $row['base'], $row['percentage']);
+                $tax = new OtherTax(
+                    OtherTaxType::tryFrom($row['id']) ?? throw new InvalidArgumentException(
+                        "unknown tax type {$row['id']}.",
+                    ),
+                    $row['description'],
+                    $row['base'],
+                    $row['percentage'],
+                );
             } catch (InvalidArgumentException $exception) {
                 throw $fail("its tax \"{$row['description']}\" is not supported: {$exception->getMessage()}");
             }
@@ -382,17 +385,6 @@ final class VoucherReader
         }
 
         return null;
-    }
-
-    private static function taxType(int $code): OtherTaxType
-    {
-        foreach (OtherTaxType::cases() as $type) {
-            if (InvoiceMapper::taxType($type) === $code) {
-                return $type;
-            }
-        }
-
-        throw new InvalidArgumentException("unknown tax type {$code}.");
     }
 
     private static function date(mixed $value, string $field, object $found): DateTimeImmutable

@@ -36,72 +36,14 @@ final class InvoiceMapper
         );
     }
 
-    public static function condition(VatCondition $condition): int
-    {
-        return match ($condition) {
-            VatCondition::RESPONSABLE_INSCRIPTO => 1,
-            VatCondition::EXENTO => 4,
-            VatCondition::CONSUMIDOR_FINAL => 5,
-            VatCondition::MONOTRIBUTISTA => 6,
-            VatCondition::MONOTRIBUTISTA_SOCIAL => 13,
-            VatCondition::MONOTRIBUTO_TRABAJADOR_INDEPENDIENTE_PROMOVIDO => 16,
-            VatCondition::NO_ALCANZADO => 15,
-        };
-    }
-
-    public static function documentType(DocumentType $type): int
-    {
-        return match ($type) {
-            DocumentType::CUIT => 80,
-            DocumentType::CUIL => 86,
-            DocumentType::DNI => 96,
-        };
-    }
-
+    /** The Id of an Iva row. Exempt and untaxed amounts never go in one. */
     public static function rate(VatRate $rate): int
     {
-        return match ($rate) {
-            VatRate::ZERO => 3,
-            VatRate::REDUCED_10_5 => 4,
-            VatRate::STANDARD_21 => 5,
-            VatRate::INCREASED_27 => 6,
-            VatRate::REDUCED_5 => 8,
-            VatRate::REDUCED_2_5 => 9,
-            default => throw new \LogicException('Exempt/untaxed has no VAT rate code.'),
-        };
-    }
-
-    public static function rateFromCode(int $code): VatRate
-    {
-        foreach ([
-            VatRate::ZERO,
-            VatRate::REDUCED_2_5,
-            VatRate::REDUCED_5,
-            VatRate::REDUCED_10_5,
-            VatRate::STANDARD_21,
-            VatRate::INCREASED_27,
-        ] as $rate) {
-            if (self::rate($rate) === $code) {
-                return $rate;
-            }
+        if ($rate === VatRate::EXEMPT || $rate === VatRate::UNTAXED) {
+            throw new \LogicException('Exempt/untaxed has no VAT rate code.');
         }
-        throw new InvalidArgumentException('Unknown WSFE VAT rate code.');
-    }
 
-    public static function taxType(OtherTaxType $type): int
-    {
-        return match ($type) {
-            OtherTaxType::NATIONAL => 1,
-            OtherTaxType::PROVINCIAL => 2,
-            OtherTaxType::MUNICIPAL => 3,
-            OtherTaxType::INTERNAL => 4,
-            OtherTaxType::GROSS_INCOME => 5,
-            OtherTaxType::VAT_PERCEPTION => 6,
-            OtherTaxType::GROSS_INCOME_PERCEPTION => 7,
-            OtherTaxType::MUNICIPAL_PERCEPTION => 8,
-            OtherTaxType::OTHER_PERCEPTION => 9,
-            OtherTaxType::OTHER => 99,
-        };
+        return $rate->value;
     }
 
     public static function currency(Currency $currency): string
@@ -114,9 +56,9 @@ final class InvoiceMapper
         $detail = [
             'CbteFch' => $invoice->date->format('Ymd'),
             'Concepto' => $invoice->service === null ? 1 : ($invoice->service->includesProducts ? 3 : 2),
-            'DocTipo' => self::documentType($invoice->receiver->documentType),
+            'DocTipo' => $invoice->receiver->documentType->value,
             'DocNro' => $invoice->receiver->document,
-            'CondicionIVAReceptorId' => self::condition($invoice->receiver->vatCondition),
+            'CondicionIVAReceptorId' => $invoice->receiver->vatCondition->value,
             'ImpTotal' => Amounts::decimal($totals->total),
             'ImpTotConc' => Amounts::decimal($totals->untaxed),
             'ImpNeto' => Amounts::decimal($totals->net),
@@ -161,7 +103,7 @@ final class InvoiceMapper
         }
         if ($invoice->otherTaxes !== []) {
             $detail['Tributos'] = ['Tributo' => array_map(static fn ($tax): array => [
-                'Id' => self::taxType($tax->type),
+                'Id' => $tax->type->value,
                 'Desc' => $tax->description,
                 'BaseImp' => Amounts::decimal($tax->base),
                 'Alic' => $tax->percentage,
