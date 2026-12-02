@@ -193,29 +193,6 @@ Campos: `cuit`, `name`, `personType`, `vatCondition` (`?VatCondition`),
 `errors` (`list<string>`). `receiver()` crea el `Receiver` o lanza
 `LogicException` si `vatCondition` es `null`.
 
-## Impresión
-
-En `Afiphp\Printing`. Ver [comprobante impreso](impresion.md).
-
-`PrintableInvoice::build(Invoice $invoice, IssueResult $result, IssuerDetails $issuer, array $lines, string $saleConditions, ?ReceiverDetails $receiver = null, array $remitos = [])`
-
-| Constructor | Parámetros |
-|---|---|
-| `new IssuerDetails(cuit, vatCondition, legalName, address, grossIncome, activitiesStart, tradeName: null, paymentToInformedCbu: false)` | `activitiesStart` es `?DateTimeImmutable`, sin valor por defecto. |
-| `new PrintedLine(description, quantity: null, unitPrice: null, discount: 0, code: null, unit: null)` | `quantity` es un decimal como `string`; `unitPrice` y `discount`, centavos. |
-| `new ReceiverDetails(name: null, address: null)` | |
-
-`PrintableInvoice` expone `letter`, `code`, `title`, `letterLegend`, `number`,
-`date`, `issuer`, `issuerConditionLegend`, `receiverConditionLegend`,
-`receiverName`, `receiverAddress`, `receiverDocumentLabel`,
-`receiverDocument`, `saleConditions`, `remitos`, `service`, `currency`,
-`lines` (`list<PrintableLine>`), `subtotal`, `exempt`, `untaxed`,
-`vatByRate`, `otherTaxes`, `total`, `transparencyVat`,
-`transparencyOtherTaxes`, `cae`, `caeDueDate`, `qr` y `legends`.
-
-`PrintableLine` expone `description`, `quantity`, `unitPrice`, `discount`,
-`amount`, `vat` (solo en A), `code` y `unit`.
-
 ## Línea de comandos
 
 `vendor/bin/afiphp init` y `vendor/bin/afiphp check`. Ver

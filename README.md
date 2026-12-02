@@ -84,7 +84,7 @@ comando: `vendor/bin/afiphp init` y `vendor/bin/afiphp check` (ver
 |---|---|
 | Preparar certificados, servicios y ambientes | [Configuración](docs/configuracion.md) |
 | Emitir C, IVA incluido, servicios, dólares, tributos o notas; consultar comprobantes | [Facturación](docs/facturacion.md) |
-| Armar el comprobante impreso | [Comprobante impreso](docs/impresion.md) |
+| Saber qué lleva el comprobante impreso | [Comprobante impreso](docs/impresion.md) |
 | Revisar todo antes de emitir de verdad | [Pasar a producción](docs/produccion.md) |
 | Manejar errores, respuestas perdidas y reintentos | [Errores y reintentos](docs/conciliacion.md) |
 | Guardar las sesiones de ARCA o implementar otro backend | [Almacenamiento](docs/almacenamiento.md) |
@@ -97,7 +97,6 @@ comando: `vendor/bin/afiphp init` y `vendor/bin/afiphp check` (ver
   ARCA verifica las habilitaciones. Las pruebas no certifican cumplimiento
   fiscal: hace falta revisión contable y homologación.
 - No incluye exportación, FCE MiPyME, CAEA, comprobantes M ni lotes. No genera
-  PDF: arma el [modelo del comprobante impreso](docs/impresion.md) para tu
-  plantilla.
+  PDF ni arma el comprobante impreso: ver [qué lleva](docs/impresion.md).
 - El namespace `Internal` no es API pública.
 - Si ya tenés un sistema emitiendo, leé [cómo migrar](docs/configuracion.md#migración).
