@@ -236,9 +236,9 @@ Campos: `cuit`, `name`, `personType`, `vatCondition` (`?VatCondition`),
 `VatCondition`, `VatRate`, `DocumentType` y `OtherTaxType` tienen como valor el
 código de ARCA: `VatCondition::RESPONSABLE_INSCRIPTO->value` es `1` y
 `VatCondition::tryFrom(1)` es `RESPONSABLE_INSCRIPTO`. `tryFrom()` devuelve
-`null` para un código que afiphp no conoce. `VatRate::EXEMPT` (2) y
-`VatRate::UNTAXED` (1) usan los códigos de la tabla de IVA de ARCA, pero WSFE
-nunca los recibe como alícuota.
+`null` para un código que afiphp no conoce. WSFE no tiene código para
+`VatRate::EXEMPT` ni `VatRate::UNTAXED`: usan los de la tabla de IVA de WSMTXCA
+(2 y 1), y WSFE nunca los recibe como alícuota.
 
 ## Excepciones
 

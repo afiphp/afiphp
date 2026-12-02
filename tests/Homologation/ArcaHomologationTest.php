@@ -25,6 +25,7 @@ use Afiphp\Exceptions\ConfigurationError;
 use Afiphp\Exceptions\InvoiceRejected;
 use Afiphp\Exceptions\WsException;
 use Afiphp\Internal\Billing\InvoiceMapper;
+use Afiphp\Internal\Billing\VoucherReader;
 use Afiphp\Internal\WebServices\WsFeV1;
 use Afiphp\Internal\WebServices\WsResponse;
 use Afiphp\Storage\FileStorage;
@@ -284,17 +285,20 @@ final class ArcaHomologationTest extends TestCase
         $result = $arca->issue($note);
         self::assertSame(InvoiceKind::CREDIT_NOTE, $result->kind);
 
-        $found = $this->wsfe()->lookup(
+        $found = VoucherReader::resultGet($this->wsfe()->lookup(
             InvoiceMapper::type($result->class, $result->kind),
             $result->salesPoint,
             $result->number,
-        );
+        ));
         $returned = $found->PeriodoAsoc ?? null;
         self::assertSame(
             [$period->from->format('Ymd'), $period->to->format('Ymd')],
             [WsResponse::field($returned, 'FchDesde'), WsResponse::field($returned, 'FchHasta')],
             'FECompConsultar must return the associated period that was sent.',
         );
+        $voucher = $arca->voucher($result->class, $result->salesPoint, $result->number, $result->kind);
+        self::assertEquals($period, $voucher?->associatedPeriod);
+        self::assertSame([], $voucher->associatedVouchers);
         self::assertFoundAgain($arca, $note, $result);
     }
 

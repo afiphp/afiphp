@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Afiphp\Billing;
 
 /**
- * A VAT rate, valued by ARCA's code (the Id of an Iva row). EXEMPT and UNTAXED use the codes of ARCA's
- * VAT table (2 Exento, 1 No gravado), but WSFE never receives them in an Iva row: those amounts go in
- * ImpOpEx and ImpTotConc.
+ * A VAT rate, valued by ARCA's code (the Id of an Iva row, FEParamGetTiposIva). WSFE has no code for
+ * EXEMPT and UNTAXED, whose amounts go in ImpOpEx and ImpTotConc: they take the codes of WSMTXCA's VAT
+ * table (2 Exento, 1 No gravado), and WSFE never receives them in an Iva row.
  */
 enum VatRate: int
 {
