@@ -6,6 +6,8 @@ ARCA no genera el PDF de un comprobante emitido por web service: lo arma tu
 sistema, y las normas fijan qué datos lleva. afiphp no lo dibuja ni lo arma.
 Lo que ARCA autorizó está en `IssueResult` (número, fecha, totales, CAE, su
 vencimiento y el QR); lo demás lo pone tu sistema.
+Para imprimirlo más tarde, consultalo con `voucher()`; guardalo con
+`json_encode()` si querés el registro de lo que autorizó ([referencia](referencia.md#issueresult)).
 
 Esta guía resume qué lleva un comprobante clase A, B o C (RG 1415, Anexo II;
 RG 4291; RG 4892; Ley 27.743; Ley 27.618). Las normas cambian: que un contador

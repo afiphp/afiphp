@@ -158,6 +158,12 @@ ARCA autorizó.
 | `qr` | `string` | URL del QR (RG 4892). |
 
 `invoiceReference()` devuelve la referencia para asociar una nota.
+
+Para guardarlo, `json_encode($result)`: las fechas van como `AAAA-MM-DD`,
+`processedAt` como `AAAA-MM-DD HH:MM:SS` en hora de Argentina y `kind` como el
+nombre del caso (`INVOICE`, `CREDIT_NOTE`, `DEBIT_NOTE`). Es un registro de lo
+que autorizó ARCA, no un `IssueResult`: para volver a tener uno, consultalo con
+`voucher()`.
 `ArcaMessage` se convierte a texto como `(10217) mensaje`.
 
 ### QrCode

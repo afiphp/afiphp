@@ -13,6 +13,7 @@ use Afiphp\Billing\Invoice;
 use Afiphp\Billing\InvoiceClass;
 use Afiphp\Billing\InvoiceKind;
 use Afiphp\Billing\InvoiceReference;
+use Afiphp\Billing\IssueResult;
 use Afiphp\Billing\Item;
 use Afiphp\Billing\OptionalField;
 use Afiphp\Billing\OtherTax;
@@ -457,6 +458,24 @@ final class QueriesTest extends TestCase
         );
         self::assertSame(VatRate::STANDARD_21->value, $result->totals->vatByRate[0]->rate);
         self::assertSame([[], [], []], [$result->optionalFields, $result->buyers, $result->activities]);
+        $kept = self::kept($result);
+        self::assertSame(['CREDIT_NOTE', self::today()->format('Y-m-d'), '2026-11-14 10:30:45'], [
+            $kept['kind'],
+            $kept['date'],
+            $kept['processedAt'],
+        ]);
+        self::assertSame(
+            [
+                'from' => self::today()->format('Y-m-d'),
+                'to' => self::today()->format('Y-m-d'),
+                'paymentDue' => self::today()->format('Y-m-d'),
+                'includesProducts' => false,
+            ],
+            $kept['service'],
+        );
+        self::assertSame(self::today()->format('Y-m-d'), $kept['associatedVouchers'][0]['date']);
+        self::assertSame([['code' => 10217, 'message' => 'Observada']], $kept['observations']);
+        self::assertSame(['rate' => 5, 'base' => 10000, 'amount' => 2100], $kept['totals']['vatByRate'][0]);
     }
 
     public function testVoucherReturnsEverythingArcaHas(): void
@@ -513,6 +532,25 @@ final class QueriesTest extends TestCase
         self::assertEquals([new ArcaMessage(1, 'Uno')], $voucher->observations);
         self::assertEquals([new ArcaMessage(2, 'Dos')], $voucher->events);
         self::assertStringContainsString('"tipoDocRec":96,"nroDocRec":12345678', self::qrJson($voucher->qr));
+        $kept = self::kept($voucher);
+        self::assertSame(['from' => '2026-10-01', 'to' => '2026-10-31'], $kept['associatedPeriod']);
+        self::assertSame([['documentType' => 80, 'document' => '20111111112', 'percentage' => 50.5]], $kept['buyers']);
+        self::assertSame([620100, 1], $kept['activities']);
+        self::assertNull($kept['receiverVatCondition']);
+        self::assertSame('B', $kept['class']);
+    }
+
+    /**
+     * Encodes a result as an application keeps it: every field, and nothing json_encode() cannot write.
+     *
+     * @return array<string, mixed>
+     */
+    private static function kept(IssueResult $result): array
+    {
+        $kept = json_decode(json_encode($result, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(array_keys(get_object_vars($result)), array_keys($kept));
+
+        return $kept;
     }
 
     private static function qrJson(string $url): string
