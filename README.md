@@ -72,7 +72,8 @@ echo "Total: {$result->totals->total} centavos\n"; // 18150 = $181,50.
 `UnconfirmedIssue`, no emitas de nuevo sin el número: ver
 [errores y reintentos](docs/conciliacion.md).
 
-`$arca->preview($invoice)` calcula importes sin contactar ARCA.
+`Preview::of($invoice, $condicionDelEmisor)` calcula clase e importes sin
+contactar ARCA ni necesitar el certificado.
 
 Para preparar el certificado y probar la instalación, el paquete trae un
 comando: `vendor/bin/afiphp init` y `vendor/bin/afiphp check` (ver

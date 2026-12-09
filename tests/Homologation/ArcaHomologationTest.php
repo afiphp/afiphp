@@ -15,6 +15,7 @@ use Afiphp\Billing\IssueResult;
 use Afiphp\Billing\Item;
 use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\OtherTaxType;
+use Afiphp\Billing\Preview;
 use Afiphp\Billing\Receiver;
 use Afiphp\Billing\VatCondition;
 use Afiphp\Billing\VatRate;
@@ -205,7 +206,7 @@ final class ArcaHomologationTest extends TestCase
         $invoice = $this->invoice(100000);
 
         $result = $arca->issue($invoice);
-        self::assertEquals($arca->preview($invoice), $result->totals);
+        self::assertEquals(Preview::of($invoice, self::$configuration->vatCondition), $result->totals);
         self::assertMatchesRegularExpression('/^[0-9]{14}$/', $result->authorization->cae);
         self::assertFoundAgain($arca, $invoice, $result);
 
@@ -223,7 +224,10 @@ final class ArcaHomologationTest extends TestCase
         self::assertSame($result->number, $arca->lastNumber($result->salesPoint, $result->class));
 
         $full = $arca->fullCreditNote($result->invoiceReference(), $invoice->date);
-        self::assertEquals($arca->preview($invoice), $arca->preview($full));
+        self::assertEquals(
+            Preview::of($invoice, self::$configuration->vatCondition),
+            Preview::of($full, self::$configuration->vatCondition),
+        );
         $note = $arca->issue($full);
         self::assertSame($result->class, $note->class);
         self::assertEquals($result->totals->total, $note->totals->total);
@@ -334,7 +338,7 @@ final class ArcaHomologationTest extends TestCase
     {
         $arca = new Arca(self::$configuration);
         $invoice = $this->invoice(2000);
-        $class = $arca->preview($invoice)->class;
+        $class = Preview::of($invoice, self::$configuration->vatCondition)->class;
         $next = $arca->lastNumber(self::$salesPoint, $class) + 1;
 
         $result = $arca->retryIssue($invoice, unconfirmedNumber: $next);
@@ -353,7 +357,7 @@ final class ArcaHomologationTest extends TestCase
         $result = $arca->retryIssue($invoice, unconfirmedNumber: $other->number);
         self::assertGreaterThan($other->number, $result->number);
         self::assertNotSame($other->authorization->cae, $result->authorization->cae);
-        self::assertEquals($arca->preview($invoice), $result->totals);
+        self::assertEquals(Preview::of($invoice, self::$configuration->vatCondition), $result->totals);
     }
 
     /** Passing the number as an earlier attempt must find the voucher in ARCA instead of issuing another. */

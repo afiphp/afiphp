@@ -12,7 +12,7 @@ fechas, `DateTimeImmutable`. Salvo que se indique otro, los tipos están en
 
 | Método | Devuelve | Hace |
 |---|---|---|
-| `preview(Invoice $invoice)` | `Preview` | Calcula clase e importes. Sin red. |
+| `preview(Invoice $invoice)` | `Preview` | **Obsoleto desde 6.2; se quita en 7.0.** Usar [`Preview::of()`](#preview) con la condición de IVA del emisor. |
 | `issue(Invoice $invoice)` | `IssueResult` | Emite un comprobante nuevo. |
 | `retryIssue(Invoice $invoice, int $unconfirmedNumber)` | `IssueResult` | Retoma un intento sin confirmar. Ver [errores y reintentos](conciliacion.md). |
 | `fullCreditNote(InvoiceReference $original, DateTimeImmutable $date, ?int $salesPoint = null)` | `Invoice` | Arma la [nota de crédito total](facturacion.md#nota-de-crédito-total) consultando el original. No emite. |
@@ -192,6 +192,10 @@ $url = QrCode::url(
 | `expiresOn` | `DateTimeImmutable` |
 
 ### Preview
+
+`Preview::of(Invoice $invoice, VatCondition $issuer)` calcula y valida la clase
+y los importes que tendría el comprobante para un emisor con esa condición de
+IVA. No usa la configuración ni el certificado, y no contacta ARCA.
 
 | Campo | Tipo | Contenido |
 |---|---|---|

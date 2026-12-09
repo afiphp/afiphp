@@ -49,7 +49,7 @@ La letra no se elige: se deriva de las condiciones de IVA.
 | Monotributista, exento, etc. | Cualquiera | C |
 
 ```php
-use Afiphp\Billing\{Invoice, Item, Receiver, VatCondition, VatRate};
+use Afiphp\Billing\{Invoice, Item, Preview, Receiver, VatCondition, VatRate};
 
 // Emisor responsable inscripto → A.
 $invoice = new Invoice(
@@ -67,7 +67,7 @@ $invoice = new Invoice(
     date: $today,
 );
 
-$arca->preview($invoice)->class->value; // 'C'
+Preview::of($invoice, VatCondition::MONOTRIBUTISTA)->class->value; // 'C'
 ```
 
 Receptores: `Receiver::business($cuit, $condicion)` o, para consumidor final,
@@ -77,12 +77,12 @@ Receptores: `Receiver::business($cuit, $condicion)` o, para consumidor final,
 ## IVA incluido
 
 ```php
-$totals = $arca->preview(new Invoice(
+$totals = Preview::of(new Invoice(
     salesPoint: 2,
     receiver: Receiver::finalConsumerWithDni('12345678'),
     items: [Item::amount(18150, VatRate::STANDARD_21)],
     date: $today,
-));
+), VatCondition::RESPONSABLE_INSCRIPTO);
 // net 15000, vat 3150, total 18150. Desglose en $totals->vatByRate.
 ```
 
@@ -237,7 +237,7 @@ notas se consultan con el cuarto parámetro, `kind:`.
 - Al emitir, la fecha debe estar en la ventana de ARCA: productos ±5 días (sin
   pasar del fin de mes), servicios ±10 días. Tampoco puede ser anterior a la
   última factura autorizada de la serie: ARCA la rechaza.
-- `preview()` solo calcula clase e importes: **no verifica fechas, numeración
+- `Preview::of()` solo calcula clase e importes: **no verifica fechas, numeración
   ni habilitaciones**.
 - CUIT y CUIL deben tener dígito verificador válido; el DNI, hasta 11 dígitos.
 - Se rechazan importes negativos y total cero.

@@ -14,7 +14,6 @@ use Afiphp\Billing\Taxpayer;
 use Afiphp\Exceptions\ArcaUnavailable;
 use Afiphp\Exceptions\ConfigurationError;
 use Afiphp\Internal\Billing\FiscalGateway;
-use Afiphp\Internal\Billing\InvoiceCalculator;
 use Afiphp\Internal\Billing\InvoiceMapper;
 use Afiphp\Internal\Billing\Issuance;
 use Afiphp\Internal\Billing\VoucherReader;
@@ -211,10 +210,14 @@ final class Arca
         return $this->gateway->dollarRate($date);
     }
 
-    /** Calculate and validate without contacting ARCA or reserving a number. */
+    /**
+     * Calculate and validate with the configured VAT condition, without contacting ARCA or reserving a number.
+     *
+     * @deprecated 6.2.0 Use Preview::of(), which needs no certificate. Removed in 7.0.
+     */
     public function preview(Invoice $invoice): Preview
     {
-        return InvoiceCalculator::calculate($invoice, $this->configuration->vatCondition);
+        return Preview::of($invoice, $this->configuration->vatCondition);
     }
 
     /**

@@ -13,6 +13,7 @@ use Afiphp\Billing\InvoiceKind;
 use Afiphp\Billing\Item;
 use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\OtherTaxType;
+use Afiphp\Billing\Preview;
 use Afiphp\Billing\QrCode;
 use Afiphp\Billing\Receiver;
 use Afiphp\Billing\VatCondition;
@@ -58,7 +59,7 @@ final class ArcaTest extends TestCase
     {
         $gateway = new FakeFiscalGateway();
         $client = $this->client($gateway);
-        self::assertSame(18150, $client->preview($this->intent())->total);
+        self::assertSame(18150, Preview::of($this->intent(), VatCondition::RESPONSABLE_INSCRIPTO)->total);
         self::assertSame([], $gateway->calls);
         $result = $client->issue($this->intent());
         self::assertSame(50, $result->number);
@@ -82,10 +83,17 @@ final class ArcaTest extends TestCase
             self::today(),
             otherTaxes: [new OtherTax(OtherTaxType::GROSS_INCOME_PERCEPTION, 'IIBB', 10000, '2.5')],
         );
-        $client = $this->client(new FakeFiscalGateway());
-        $preview = $client->preview($invoice);
-        self::assertEquals($preview, $client->issue($invoice)->totals);
+        $preview = Preview::of($invoice, VatCondition::RESPONSABLE_INSCRIPTO);
+        self::assertEquals($preview, $this->client(new FakeFiscalGateway())->issue($invoice)->totals);
         self::assertCount(2, $preview->vatByRate);
+    }
+
+    public function testDeprecatedPreviewCalculatesWithTheConfiguredVatCondition(): void
+    {
+        $client = $this->client(new FakeFiscalGateway(), VatCondition::MONOTRIBUTISTA);
+        $invoice = new Invoice(2, Receiver::finalConsumerWithDni('12345678'), [Item::amount(15000)], self::today());
+
+        self::assertEquals(Preview::of($invoice, VatCondition::MONOTRIBUTISTA), $client->preview($invoice));
     }
 
     public function testAuthorizedResultCarriesTheRg4892QrPayload(): void

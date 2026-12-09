@@ -18,6 +18,7 @@ use Afiphp\Billing\Item;
 use Afiphp\Billing\OptionalField;
 use Afiphp\Billing\OtherTax;
 use Afiphp\Billing\OtherTaxType;
+use Afiphp\Billing\Preview;
 use Afiphp\Billing\Receiver;
 use Afiphp\Billing\ServicePeriod;
 use Afiphp\Billing\TaxDetail;
@@ -670,7 +671,7 @@ final class QueriesTest extends TestCase
         self::assertEquals($invoice->currency, $note->currency);
         self::assertEquals($invoice->otherTaxes, $note->otherTaxes);
         self::assertSame($date->modify('+1 day')->format('Y-m-d'), $note->service?->paymentDue->format('Y-m-d'));
-        self::assertEquals($issued->totals, $client->preview($note));
+        self::assertEquals($issued->totals, Preview::of($note, VatCondition::RESPONSABLE_INSCRIPTO));
 
         $credited = $client->issue($note);
         self::assertSame(InvoiceClass::A, $credited->class);
@@ -692,7 +693,7 @@ final class QueriesTest extends TestCase
         $note = $client->fullCreditNote($issued->invoiceReference(), self::today(), salesPoint: 3);
         self::assertSame(3, $note->salesPoint);
         self::assertEquals([Item::amount(4000)], $note->items);
-        self::assertEquals($issued->totals, $client->preview($note));
+        self::assertEquals($issued->totals, Preview::of($note, VatCondition::MONOTRIBUTISTA));
     }
 
     public function testFullCreditNoteRefusesWhatItCannotMirror(): void
